@@ -19,16 +19,29 @@ function createWorkspaceStore() {
   let workspace = $state<Workspace>(seedWorkspace());
   let ui = $state<UiState>({ sidebarWidth: 260, sidebarVisible: true });
   let ready = $state(false);
-  let saveStatus = $state<'saved' | 'saving' | 'idle'>('idle');
+  let saveStatus = $state<'saved' | 'saving' | 'error' | 'idle'>('idle');
+  let saveError = $state<string | null>(null);
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  async function persistNow() {
+    try {
+      await saveWorkspace(workspace);
+      saveStatus = 'saved';
+      saveError = null;
+    } catch (e: any) {
+      console.error('Save failed', e);
+      saveStatus = 'error';
+      saveError = e?.message || 'Save failed';
+    }
+  }
 
   function scheduleSave() {
     saveStatus = 'saving';
+    saveError = null;
     if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(async () => {
-      await saveWorkspace(workspace);
-      saveStatus = 'saved';
-    }, 400);
+    saveTimer = setTimeout(() => {
+      void persistNow();
+    }, 600);
   }
 
   function flushSave() {
@@ -36,8 +49,7 @@ function createWorkspaceStore() {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
-    void saveWorkspace(workspace);
-    saveStatus = 'saved';
+    void persistNow();
   }
 
   async function init() {
@@ -64,6 +76,9 @@ function createWorkspaceStore() {
     },
     get saveStatus() {
       return saveStatus;
+    },
+    get saveError() {
+      return saveError;
     },
     get activeNode(): WsNode | null {
       if (!workspace.activeTabId) return null;
@@ -109,7 +124,6 @@ function createWorkspaceStore() {
       const name = uniqueName(workspace, parentId, 'New Folder', 'folder');
       workspace = createFolder(workspace, parentId, name);
       scheduleSave();
-      // return the newly created folder id (last in that parent)
       const folder = Object.values(workspace.nodes).find(
         (n) => n.type === 'folder' && n.parentId === parentId && n.name === name
       );

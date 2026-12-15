@@ -7,37 +7,46 @@ A VSCode-inspired web app for saving and organizing code snippets. Built with **
 - VSCode-like workbench UI (activity bar, explorer, tabs, status bar)
 - Folder/file tree with create, rename, delete
 - Monaco editor with syntax highlighting, minimap, and VSCode Dark+ theme
-- Autosave to browser storage (IndexedDB) — survives refresh
-- Export / Import workspace as JSON for backup
-- No backend, no terminal, no compiler — just snippets
+- **Cloud save** to Neon Postgres (via SvelteKit API route)
+- Local backup fallback in browser storage
+- Export / Import workspace as JSON
+- No terminal, no compiler — just snippets
 
 ## Tech
 
-- SvelteKit (SPA mode, `ssr = false`)
+- SvelteKit (SPA UI + server API route)
 - Svelte 5 runes for state
 - Monaco Editor
-- IndexedDB via `idb`
-- Static adapter build (Vercel-ready)
+- Neon serverless Postgres (`@neondatabase/serverless`)
+- Vercel adapter
 
-## Run locally
+## Setup
 
+1. Install deps:
 ```bash
 npm install
+```
+
+2. Create `.env.local`:
+```bash
+DATABASE_URL=your_neon_connection_string
+```
+
+3. Run dev:
+```bash
 npm run dev
 ```
 
-## Build
-
-```bash
-npm run build
-npm run preview
-```
+The app will create the required `workspaces` table automatically on first API use.
 
 ## Deploy to Vercel
 
-- Import the `snippet-studio` folder as a project in Vercel.
-- Framework preset: **SvelteKit** (or auto-detect).
-- Build command: `npm run build`
-- Output directory: `build`
+- Import the `snippet-studio` project.
+- Framework preset: **SvelteKit**.
+- Add environment variable `DATABASE_URL` (Neon connection string) in Vercel Project Settings.
+- Deploy.
 
-No environment variables required.
+## Notes
+
+- Workspace is currently stored under a single default workspace id (`default`).
+- For real multi-user support, add auth and per-user workspace IDs.

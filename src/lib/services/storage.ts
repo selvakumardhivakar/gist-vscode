@@ -1,67 +1,53 @@
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { UiState, Workspace } from '$lib/types/workspace';
 import { seedWorkspace } from './fs';
 
-interface SnippetDB extends DBSchema {
-  workspace: {
-    key: string;
-    value: Workspace;
-  };
-  ui: {
-    key: string;
-    value: UiState;
-  };
-}
-
-const DB_NAME = 'snippet-studio';
-const DB_VERSION = 1;
-
-let dbPromise: Promise<IDBPDatabase<SnippetDB>> | null = null;
-
-function getDB(): Promise<IDBPDatabase<SnippetDB>> {
-  if (!dbPromise) {
-    dbPromise = openDB<SnippetDB>(DB_NAME, DB_VERSION, {
-      upgrade(db) {
-        if (!db.objectStoreNames.contains('workspace')) {
-          db.createObjectStore('workspace');
-        }
-        if (!db.objectStoreNames.contains('ui')) {
-          db.createObjectStore('ui');
-        }
-      }
-    });
-  }
-  return dbPromise;
-}
-
-const WS_KEY = 'main';
-const UI_KEY = 'main';
+const UI_KEY = 'snippet-studio-ui';
 
 export async function loadWorkspace(): Promise<Workspace> {
   try {
-    const db = await getDB();
-    const ws = await db.get('workspace', WS_KEY);
-    if (ws && ws.nodes && ws.rootIds) return ws;
+    const res = await fetch('/api/workspace?id=default', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`Load failed: ${res.status}`);
+    const payload = await res.json();
+    const ws = payload?.workspace;
+    if (ws && ws.nodes && Array.isArray(ws.rootIds)) return ws as Workspace;
   } catch (e) {
-    console.warn('Failed to load workspace from IndexedDB, using seed', e);
+    console.warn('Failed to load workspace from server, falling back to local/seed', e);
+    // fallback to local copy if server unavailable
+    try {
+      const raw = localStorage.getItem('snippet-studio-workspace');
+      if (raw) {
+        const ws = JSON.parse(raw);
+        if (ws && ws.nodes && Array.isArray(ws.rootIds)) return ws as Workspace;
+      }
+    } catch {
+      // ignore
+    }
   }
   return seedWorkspace();
 }
 
 export async function saveWorkspace(ws: Workspace): Promise<void> {
+  // always keep a local backup
   try {
-    const db = await getDB();
-    await db.put('workspace', ws, WS_KEY);
-  } catch (e) {
-    console.warn('Failed to save workspace', e);
+    localStorage.setItem('snippet-studio-workspace', JSON.stringify(ws));
+  } catch {
+    // ignore
+  }
+  const res = await fetch('/api/workspace?id=default', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workspace: ws })
+  });
+  if (!res.ok) {
+    const msg = await res.text().catch(() => '');
+    throw new Error(`Save failed: ${res.status} ${msg}`);
   }
 }
 
 export async function loadUiState(): Promise<UiState> {
   try {
-    const db = await getDB();
-    const ui = await db.get('ui', UI_KEY);
-    if (ui) return ui;
+    const raw = localStorage.getItem(UI_KEY);
+    if (raw) return JSON.parse(raw) as UiState;
   } catch {
     // ignore
   }
@@ -70,8 +56,7 @@ export async function loadUiState(): Promise<UiState> {
 
 export async function saveUiState(ui: UiState): Promise<void> {
   try {
-    const db = await getDB();
-    await db.put('ui', ui, UI_KEY);
+    localStorage.setItem(UI_KEY, JSON.stringify(ui));
   } catch {
     // ignore
   }
@@ -88,7 +73,6 @@ export function parseWorkspace(json: string): Workspace | null {
     if (!data.nodes || typeof data.nodes !== 'object') return null;
     if (!Array.isArray(data.rootIds)) return null;
     if (!Array.isArray(data.openTabIds)) return null;
-    // basic shape validation
     for (const node of Object.values(data.nodes as Record<string, any>)) {
       if (!node || typeof node !== 'object') return null;
       if (node.type !== 'file' && node.type !== 'folder') return null;
