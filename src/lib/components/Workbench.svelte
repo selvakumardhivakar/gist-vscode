@@ -4,9 +4,18 @@
   import Sidebar from './Sidebar.svelte';
   import EditorArea from './EditorArea.svelte';
   import StatusBar from './StatusBar.svelte';
-  import { store } from '$lib/stores/workspace.svelte.ts';
+  import { store } from '$lib/stores/workspace.svelte';
 
   let dragging = $state(false);
+
+  async function logout() {
+    try {
+      store.flushSave();
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    } finally {
+      window.location.href = '/login';
+    }
+  }
 
   onMount(() => {
     store.init();
@@ -17,14 +26,18 @@
       store.setSidebarWidth(next);
     };
     const onUp = () => {
+      if (dragging) return;
+      dragging = false;
+    };
+    const onUp2 = () => {
       if (dragging) dragging = false;
     };
     window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('mouseup', onUp2);
     window.addEventListener('beforeunload', () => store.flushSave());
     return () => {
       window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('mouseup', onUp2);
       store.flushSave();
     };
   });
@@ -43,10 +56,10 @@
       <span class="app-sub">code snippets</span>
     </div>
     <div class="titlebar-right">
-      <span class="save-indicator" class:saving={store.saveStatus === 'saving'}>
-        {store.saveStatus === 'saving' ? '$(sync)' : ''}
-        {store.saveStatus === 'saving' ? 'Saving...' : store.saveStatus === 'saved' ? 'Saved' : ''}
+      <span class="save-indicator" class:saving={store.saveStatus === 'saving'} class:error={store.saveStatus === 'error'}>
+        {store.saveStatus === 'saving' ? 'Saving...' : store.saveStatus === 'saved' ? 'Saved' : store.saveStatus === 'error' ? 'Save failed' : ''}
       </span>
+      <button class="logout-btn" onclick={logout} title="Log out">Log out</button>
     </div>
   </div>
 
@@ -113,9 +126,29 @@
   .titlebar-right {
     color: #a0a0a0;
     font-size: 11px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
   }
   .save-indicator.saving {
     color: #cccccc;
+  }
+  .save-indicator.error {
+    color: #f48771;
+  }
+  .logout-btn {
+    color: #cfcfcf;
+    background: transparent;
+    border: 1px solid #555;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    cursor: pointer;
+    -webkit-app-region: no-drag;
+  }
+  .logout-btn:hover {
+    background: #4a4a4a;
+    color: #fff;
   }
   .main {
     flex: 1;

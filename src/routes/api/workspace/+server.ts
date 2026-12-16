@@ -1,8 +1,9 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getWorkspace, upsertWorkspace } from '$lib/server/db';
+import { SESSION_COOKIE, verifySessionToken } from '$lib/server/auth';
 
-const DEFAULT_ID = 'default';
+const WORKSPACE_ID = 'admin';
 
 function isValidWorkspace(data: any): boolean {
   if (!data || typeof data !== 'object') return false;
@@ -12,10 +13,15 @@ function isValidWorkspace(data: any): boolean {
   return true;
 }
 
-export const GET: RequestHandler = async ({ url }) => {
-  const id = url.searchParams.get('id') || DEFAULT_ID;
+function requireAuth(cookies: Parameters<RequestHandler>[0]['cookies']) {
+  return verifySessionToken(cookies.get(SESSION_COOKIE));
+}
+
+export const GET: RequestHandler = async ({ cookies }) => {
+  const session = requireAuth(cookies);
+  if (!session) return json({ error: 'Unauthorized' }, { status: 401 });
   try {
-    const data = await getWorkspace(id);
+    const data = await getWorkspace(WORKSPACE_ID);
     return json({ workspace: data });
   } catch (e: any) {
     console.error('workspace GET error', e);
@@ -23,15 +29,16 @@ export const GET: RequestHandler = async ({ url }) => {
   }
 };
 
-export const PUT: RequestHandler = async ({ request, url }) => {
-  const id = url.searchParams.get('id') || DEFAULT_ID;
+export const PUT: RequestHandler = async ({ request, cookies }) => {
+  const session = requireAuth(cookies);
+  if (!session) return json({ error: 'Unauthorized' }, { status: 401 });
   try {
     const body = await request.json();
     const workspace = body?.workspace ?? body;
     if (!isValidWorkspace(workspace)) {
       return json({ error: 'Invalid workspace payload' }, { status: 400 });
     }
-    await upsertWorkspace(id, workspace);
+    await upsertWorkspace(WORKSPACE_ID, workspace);
     return json({ ok: true });
   } catch (e: any) {
     console.error('workspace PUT error', e);

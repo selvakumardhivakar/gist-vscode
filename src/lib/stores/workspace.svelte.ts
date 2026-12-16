@@ -13,7 +13,7 @@ import {
   uniqueName,
   updateFileContent
 } from '$lib/services/fs';
-import { loadUiState, loadWorkspace, saveUiState, saveWorkspace } from '$lib/services/storage';
+import { AuthError, loadUiState, loadWorkspace, saveUiState, saveWorkspace } from '$lib/services/storage';
 
 function createWorkspaceStore() {
   let workspace = $state<Workspace>(seedWorkspace());
@@ -22,6 +22,7 @@ function createWorkspaceStore() {
   let saveStatus = $state<'saved' | 'saving' | 'error' | 'idle'>('idle');
   let saveError = $state<string | null>(null);
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  let authLost = $state(false);
 
   async function persistNow() {
     try {
@@ -29,6 +30,13 @@ function createWorkspaceStore() {
       saveStatus = 'saved';
       saveError = null;
     } catch (e: any) {
+      if (e instanceof AuthError) {
+        authLost = true;
+        saveStatus = 'error';
+        saveError = 'Session expired';
+        if (typeof window !== 'undefined') window.location.href = '/login';
+        return;
+      }
       console.error('Save failed', e);
       saveStatus = 'error';
       saveError = e?.message || 'Save failed';
@@ -36,6 +44,7 @@ function createWorkspaceStore() {
   }
 
   function scheduleSave() {
+    if (authLost) return;
     saveStatus = 'saving';
     saveError = null;
     if (saveTimer) clearTimeout(saveTimer);
@@ -45,6 +54,7 @@ function createWorkspaceStore() {
   }
 
   function flushSave() {
+    if (authLost) return;
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;
@@ -53,11 +63,29 @@ function createWorkspaceStore() {
   }
 
   async function init() {
-    const [ws, uiState] = await Promise.all([loadWorkspace(), loadUiState()]);
-    workspace = ws;
-    ui = uiState;
-    ready = true;
-    saveStatus = 'saved';
+    try {
+      const [loaded, uiState] = await Promise.all([loadWorkspace(), loadUiState()]);
+      workspace = loaded.workspace;
+      ui = uiState;
+      ready = true;
+      saveStatus = 'saved';
+      // If DB had no workspace yet, persist the seeded one so it becomes the shared admin workspace
+      if (!loaded.fromCloud) {
+        await saveWorkspace(workspace);
+      }
+    } catch (e: any) {
+      if (e instanceof AuthError) {
+        authLost = true;
+        if (typeof window !== 'undefined') window.location.href = '/login';
+        return;
+      }
+      console.error('Init load failed', e);
+      const uiState = await loadUiState();
+      ui = uiState;
+      ready = true;
+      saveStatus = 'error';
+      saveError = 'Could not load cloud workspace';
+    }
   }
 
   function persistUi() {
@@ -65,21 +93,12 @@ function createWorkspaceStore() {
   }
 
   return {
-    get workspace() {
-      return workspace;
-    },
-    get ui() {
-      return ui;
-    },
-    get ready() {
-      return ready;
-    },
-    get saveStatus() {
-      return saveStatus;
-    },
-    get saveError() {
-      return saveError;
-    },
+    get workspace() { return workspace; },
+    get ui() { return ui; },
+    get ready() { return ready; },
+    get saveStatus() { return saveStatus; },
+    get saveError() { return saveError; },
+    get authLost() { return authLost; },
     get activeNode(): WsNode | null {
       if (!workspace.activeTabId) return null;
       return workspace.nodes[workspace.activeTabId] || null;
